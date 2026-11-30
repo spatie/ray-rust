@@ -183,7 +183,11 @@ pub(crate) fn xml(xml: &str) -> Result<String, Error> {
         match event {
             Event::Eof => break,
             Event::Decl(_) => has_declaration = true,
-            Event::Text(ref text) if text.as_ref().iter().all(u8::is_ascii_whitespace) => continue,
+            Event::Text(ref text)
+                if text.as_ref().bytes().all(|byte| byte.is_ascii_whitespace()) =>
+            {
+                continue;
+            }
             _ => {}
         }
         writer
