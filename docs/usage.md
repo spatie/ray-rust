@@ -119,6 +119,8 @@ ray!().table_with_label(["John", "Paul", "George", "Ringo"], "Beatles")?;
 
 Nested table cells are escaped, preformatted JSON. Top-level strings, integers, booleans and null are sent as scalar cells.
 
+The table itself must be an array or object. Other values return `Error::InvalidTable` before sending a request.
+
 ## Output formats
 
 ### Working with JSON
@@ -158,6 +160,8 @@ ray!().xml(xml_string)?;
 # Ok(())
 # }
 ```
+
+`Error::Xml` contains a typed `XmlError` and retains the underlying error's source chain. Malformed documents return `XmlError::Parse`, which includes the parser's position information.
 
 ### Working with files
 

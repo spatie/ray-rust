@@ -1,4 +1,4 @@
-use crate::Error;
+use crate::{ConfigError, Error};
 use serde_json::Value;
 use std::{
     collections::{HashMap, VecDeque},
@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Connection settings. Defaults match the framework-agnostic PHP client.
+/// Connection settings, using localhost:23517 and a two-second timeout by default.
 #[derive(Clone, Debug)]
 #[must_use]
 pub struct Config {
@@ -43,19 +43,19 @@ impl Config {
     /// # Errors
     /// Returns [`Error::Config`] for invalid ports, booleans or non-Unicode values.
     pub fn from_env() -> Result<Self, Error> {
-        fn get(key: &str) -> Result<Option<String>, Error> {
+        fn get(key: &'static str) -> Result<Option<String>, ConfigError> {
             match env::var(key) {
                 Ok(value) => Ok(Some(value)),
                 Err(env::VarError::NotPresent) => Ok(None),
-                Err(_) => Err(Error::Config(format!("{key} must be Unicode"))),
+                Err(_) => Err(ConfigError::NonUnicode { variable: key }),
             }
         }
-        fn boolean(key: &str, default: bool) -> Result<bool, Error> {
+        fn boolean(key: &'static str, default: bool) -> Result<bool, ConfigError> {
             match get(key)?.as_deref() {
                 None => Ok(default),
                 Some("true" | "1") => Ok(true),
                 Some("false" | "0") => Ok(false),
-                Some(_) => Err(Error::Config(format!("{key} must be true or false"))),
+                Some(_) => Err(ConfigError::InvalidBoolean { variable: key }),
             }
         }
         let mut config = Self::default();
@@ -67,7 +67,7 @@ impl Config {
                 .parse::<u16>()
                 .ok()
                 .filter(|port| *port != 0)
-                .ok_or_else(|| Error::Config("RAY_PORT must be between 1 and 65535".into()))?;
+                .ok_or(ConfigError::InvalidPort)?;
         }
         config.enabled = boolean("RAY_ENABLED", true)?;
         config.raw = boolean("RAY_ALWAYS_SEND_RAW_VALUES", false)?;
@@ -102,7 +102,7 @@ impl Config {
         self
     }
 
-    /// Report transport failures instead of silently continuing as PHP does.
+    /// Report transport failures instead of silently continuing.
     pub fn throws(mut self, throws: bool) -> Self {
         self.throws = throws;
         self
@@ -145,7 +145,7 @@ pub(crate) struct State {
 ///
 /// Clones share enablement, project, counters, timers and rate limits, but each
 /// call to [`Client::ray`] creates a new message UUID. Independent clients do
-/// not share state. Plain HTTP matches the PHP protocol; use an SSH tunnel for
+/// not share state. Requests use plain HTTP; use an SSH tunnel for
 /// remote debugging rather than exposing the unencrypted Ray port publicly.
 #[derive(Clone, Debug)]
 pub struct Client {

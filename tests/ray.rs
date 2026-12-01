@@ -3,7 +3,7 @@
 #[path = "common/scenario.rs"]
 mod scenario;
 
-use spatie_ray::{Client, Config, Error, Frame, Payload, Value, json, ray};
+use spatie_ray::{Client, Config, Error, Frame, Payload, Value, XmlError, json, ray};
 use std::{
     collections::HashMap,
     sync::{
@@ -156,6 +156,11 @@ fn structured_values_use_native_json_and_debug_text_is_escaped() {
         capture.client.ray().json("{"),
         Err(Error::Json(_))
     ));
+    assert!(matches!(
+        capture.client.ray().table("not a table"),
+        Err(Error::InvalidTable)
+    ));
+    capture.empty();
 }
 
 #[test]
@@ -298,7 +303,9 @@ fn transport_errors_are_optional_but_read_failures_are_explicit() {
 fn xml_rejects_malformed_documents_without_losing_mixed_content_spaces() {
     let capture = Capture::ok();
     for xml in ["<one>", "<one></two>", "<a/><b/>", "not XML"] {
-        assert!(matches!(capture.client.ray().xml(xml), Err(Error::Xml(_))));
+        let error = capture.client.ray().xml(xml).unwrap_err();
+        assert!(std::error::Error::source(&error).is_some());
+        assert!(matches!(error, Error::Xml(XmlError::Parse(_))));
     }
     capture
         .client

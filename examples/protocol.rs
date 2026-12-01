@@ -3,14 +3,10 @@
 #[path = "../tests/common/scenario.rs"]
 mod scenario;
 
-use spatie_ray::{Client, Config, Error};
+use spatie_ray::{Client, Config};
 
-fn main() -> Result<(), Error> {
-    let port = std::env::args()
-        .nth(1)
-        .ok_or_else(|| Error::Config("port required".into()))?
-        .parse()
-        .map_err(|_| Error::Config("invalid port".into()))?;
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let port = std::env::args().nth(1).ok_or("port required")?.parse()?;
     let client = Client::new(
         Config::default()
             .host("127.0.0.1")
@@ -18,5 +14,6 @@ fn main() -> Result<(), Error> {
             .throws(true)
             .project("Protocol"),
     );
-    scenario::send(&client)
+    scenario::send(&client)?;
+    Ok(())
 }

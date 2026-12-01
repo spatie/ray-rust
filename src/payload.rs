@@ -1,4 +1,4 @@
-use crate::{Error, json};
+use crate::{Error, XmlError, json};
 use base64::{Engine, prelude::BASE64_STANDARD};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -29,7 +29,7 @@ impl Origin {
     }
 }
 
-/// A stack frame in the Ray protocol. Rust has no PHP class or vendor-frame concept.
+/// A stack frame in the Ray protocol.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Frame {
     /// Source filename, when debug symbols are available.
@@ -172,14 +172,14 @@ pub(crate) fn image(location: &str) -> Payload {
     )
 }
 
-pub(crate) fn xml(xml: &str) -> Result<String, Error> {
+pub(crate) fn xml(xml: &str) -> Result<String, XmlError> {
     use quick_xml::{Reader, Writer, events::Event};
-    roxmltree::Document::parse(xml).map_err(|e| Error::Xml(e.to_string()))?;
+    roxmltree::Document::parse(xml)?;
     let mut reader = Reader::from_str(xml);
     let mut writer = Writer::new_with_indent(Cursor::new(Vec::new()), b' ', 2);
     let mut has_declaration = false;
     loop {
-        let event = reader.read_event().map_err(|e| Error::Xml(e.to_string()))?;
+        let event = reader.read_event()?;
         match event {
             Event::Eof => break,
             Event::Decl(_) => has_declaration = true,
@@ -190,12 +190,9 @@ pub(crate) fn xml(xml: &str) -> Result<String, Error> {
             }
             _ => {}
         }
-        writer
-            .write_event(event)
-            .map_err(|e| Error::Xml(e.to_string()))?;
+        writer.write_event(event)?;
     }
-    let formatted = String::from_utf8(writer.into_inner().into_inner())
-        .map_err(|e| Error::Xml(e.to_string()))?;
+    let formatted = String::from_utf8(writer.into_inner().into_inner())?;
     let formatted = if has_declaration {
         formatted
     } else {

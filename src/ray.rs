@@ -1,15 +1,11 @@
 use crate::{Client, Error, Frame, Origin, Payload, Value, json, payload};
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::Serialize;
-use std::{
-    any::type_name,
-    fs,
-    path::Path,
-    sync::OnceLock,
-    thread,
-    time::{Duration, Instant},
-};
+use std::{any::type_name, fs, path::Path, sync::OnceLock, thread, time::Duration};
 use uuid::Uuid;
+
+mod measure;
+mod transport;
 
 /// A single entry in the Ray app, with a stable UUID for fluent updates.
 ///
@@ -78,11 +74,12 @@ impl Ray {
         &self.uuid
     }
 
-    /// Send a serializable value. Booleans/null use PHP's specialized payloads;
-    /// structured Rust values use Ray's native JSON renderer, not PHP reflection.
+    /// Send a serializable value. Booleans and null use specialized payloads;
+    /// structured values use Ray's native JSON renderer.
     #[track_caller]
     pub fn send(self, value: impl Serialize) -> Result<Self, Error> {
-        self.send_many(&[serde_json::to_value(value)?])
+        let payload = Payload::value(serde_json::to_value(value)?, self.client.config.raw)?;
+        self.send_request(&[payload])
     }
 
     /// Send multiple values as separate payloads in one request and entry.
@@ -96,7 +93,7 @@ impl Ray {
     }
 
     /// Send a value using an ordinary log payload, bypassing bool/null rendering.
-    /// Structured values use escaped, preformatted JSON instead of PHP VarDumper.
+    /// Structured values use escaped, preformatted JSON.
     #[track_caller]
     pub fn raw(self, value: impl Serialize) -> Result<Self, Error> {
         let payload = Payload::value(serde_json::to_value(value)?, true)?;
@@ -117,7 +114,7 @@ impl Ray {
     }
 
     /// Display a valid JSON string using Ray's native JSON renderer.
-    /// Invalid JSON returns [`Error::Json`] rather than displaying PHP's null.
+    /// Invalid JSON returns [`Error::Json`].
     #[track_caller]
     pub fn json(self, value: &str) -> Result<Self, Error> {
         self.to_json(serde_json::from_str::<Value>(value)?)
@@ -153,7 +150,7 @@ impl Ray {
     }
 
     /// Display a file's contents, escaped as HTML, labelled with its filename.
-    /// Missing files are displayed as a message, like PHP; other I/O errors propagate.
+    /// Missing files are displayed as a message; other I/O errors propagate.
     #[track_caller]
     pub fn file(self, filename: impl AsRef<Path>) -> Result<Self, Error> {
         let filename = filename.as_ref();
@@ -178,7 +175,7 @@ impl Ray {
     }
 
     /// Render a clickable link, adding https:// when no http prefix is present.
-    /// URL and label are HTML-escaped; unlike PHP, markup cannot be injected.
+    /// URL and label are HTML-escaped; markup cannot be injected.
     #[track_caller]
     pub fn link(self, url: &str, label: &str) -> Result<Self, Error> {
         let url = if url.starts_with("http") {
@@ -207,7 +204,7 @@ impl Ray {
     }
 
     /// Format an array or object as a table with a custom label.
-    /// Nested cells are escaped, preformatted JSON rather than PHP VarDumper HTML.
+    /// Nested cells are escaped, preformatted JSON.
     #[track_caller]
     pub fn table_with_label(self, values: impl Serialize, label: &str) -> Result<Self, Error> {
         let values = match serde_json::to_value(values)? {
@@ -223,7 +220,7 @@ impl Ray {
                     .map(|(key, value)| Ok((key, payload::primitive(value)?)))
                     .collect::<Result<_, Error>>()?,
             ),
-            _ => return Err(Error::Config("table expects an array or object".into())),
+            _ => return Err(Error::InvalidTable),
         };
         self.send_request(&[Payload::new(
             "table",
@@ -231,7 +228,7 @@ impl Ray {
         )])
     }
 
-    /// Send the Rust type name of a value (the equivalent of PHP className).
+    /// Send the Rust type name of a value.
     #[track_caller]
     pub fn class_name<T: ?Sized>(self, _value: &T) -> Result<Self, Error> {
         self.send(type_name::<T>())
@@ -310,7 +307,7 @@ impl Ray {
     aliases! {
         green => color("green"), "Output in green.";
         orange => color("orange"), "Output in orange.";
-        yellow => color("orange"), "Output in yellow (PHP's alias for orange).";
+        yellow => color("orange"), "Alias for orange, the color supported by Ray.";
         red => color("red"), "Output in red.";
         purple => color("purple"), "Output in purple.";
         blue => color("blue"), "Output in blue.";
@@ -376,7 +373,7 @@ impl Ray {
         if condition { self.remove() } else { Ok(self) }
     }
 
-    /// Remove this entry when a condition is false (PHP's showIf).
+    /// Remove this entry when a condition is false.
     #[track_caller]
     pub fn show_if(self, condition: bool) -> Result<Self, Error> {
         self.remove_when(!condition)
@@ -390,7 +387,7 @@ impl Ray {
     }
 
     /// Limit sends from this source location across entries in this client session.
-    /// Zero or negative values disable the limit, as in PHP.
+    /// Zero or negative values disable the limit.
     #[track_caller]
     pub fn limit(mut self, count: i64) -> Result<Self, Error> {
         let origin = Origin::caller();
@@ -408,98 +405,6 @@ impl Ray {
     #[track_caller]
     pub fn once(self) -> Result<Self, Error> {
         self.limit(1)
-    }
-
-    /// Count calls at this source location, updating a single entry.
-    #[track_caller]
-    pub fn count(self) -> Result<Self, Error> {
-        self.count_named("")
-    }
-
-    /// Count calls with a shared name and update the counter's existing entry.
-    #[track_caller]
-    pub fn count_named(mut self, name: &str) -> Result<Self, Error> {
-        let origin = Origin::caller();
-        let key = if name.is_empty() {
-            format!("{}:{}", origin.file, origin.line_number)
-        } else {
-            name.into()
-        };
-        let times = {
-            let mut state = self.client.state()?;
-            let (uuid, times) = state
-                .counters
-                .entry(key)
-                .or_insert_with(|| (self.uuid.clone(), 0));
-            *times += 1;
-            self.uuid.clone_from(uuid);
-            *times
-        };
-        let name = if name.is_empty() {
-            String::new()
-        } else {
-            format!("`{name}` ")
-        };
-        self.send_custom(
-            &format!(
-                "Called {name}{times} {}.",
-                if times == 1 { "time" } else { "times" }
-            ),
-            "Count",
-        )
-    }
-
-    /// Read a named counter, returning zero if it has not been used.
-    pub fn counter_value(&self, name: &str) -> Result<u64, Error> {
-        Ok(self
-            .client
-            .state()?
-            .counters
-            .get(name)
-            .map_or(0, |(_, count)| *count))
-    }
-
-    /// Reset this session's counters.
-    pub fn clear_counters(self) -> Result<Self, Error> {
-        self.client.state()?.counters.clear();
-        Ok(self)
-    }
-
-    /// Start or lap a named timer; an empty name uses "default".
-    /// Durations use milliseconds. PHP heap-memory fields are zero in Rust.
-    #[track_caller]
-    pub fn measure(self, name: &str) -> Result<Self, Error> {
-        let name = if name.is_empty() { "default" } else { name };
-        let now = Instant::now();
-        let (new, total, lap) = {
-            let mut state = self.client.state()?;
-            let new = !state.timers.contains_key(name);
-            let (start, previous) = state.timers.entry(name.into()).or_insert((now, now));
-            let total = now.duration_since(*start);
-            let lap = now.duration_since(*previous);
-            *previous = now;
-            (new, total, lap)
-        };
-        self.send_request(&[measure_payload(name, new, total, lap)])
-    }
-
-    /// Run a closure and display the elapsed time. Panics are not caught.
-    #[track_caller]
-    pub fn measure_with(self, callback: impl FnOnce()) -> Result<Self, Error> {
-        let start = Instant::now();
-        callback();
-        let elapsed = start.elapsed();
-        self.send_request(&[measure_payload("closure", false, elapsed, elapsed)])
-    }
-
-    /// Reset a timer. An empty name resets all timers.
-    pub fn stop_time(self, name: &str) -> Result<Self, Error> {
-        if name.is_empty() {
-            self.client.state()?.timers.clear();
-        } else {
-            self.client.state()?.timers.remove(name);
-        }
-        Ok(self)
     }
 
     /// Display a stack trace. Resolution depends on available debug symbols.
@@ -569,7 +474,7 @@ impl Ray {
 
     /// Pause until Continue is pressed in Ray. Stop returns [`Error::StopExecutionRequested`].
     /// Network failure resumes execution by default, or returns an error in throws mode.
-    /// This blocks the current thread and polls once per second, like PHP.
+    /// This blocks the current thread and polls once per second.
     #[track_caller]
     pub fn pause(self) -> Result<Self, Error> {
         if !self.can_send || !self.enabled()? {
@@ -613,103 +518,6 @@ impl Ray {
             })
             .collect()
     }
-
-    fn map_path(&self, path: &str) -> String {
-        if let Some((remote, local)) = &self.client.config.paths
-            && let Some(suffix) = path.strip_prefix(remote)
-        {
-            return format!("{local}{suffix}");
-        }
-        path.into()
-    }
-
-    /// Send custom protocol payloads with the current source location and entry UUID.
-    #[track_caller]
-    pub fn send_request(self, payloads: &[Payload]) -> Result<Self, Error> {
-        if payloads.is_empty() || !self.can_send {
-            return Ok(self);
-        }
-        let mut origin = Origin::caller();
-        origin.file = self.map_path(&origin.file);
-        let (project, rate_limited, notify) = {
-            let mut state = self.client.state()?;
-            if !state.enabled {
-                drop(state);
-                return Ok(self);
-            }
-            if let Some(key) = &self.limit_origin
-                && let Some((count, limit)) = state.limits.get_mut(key)
-            {
-                if *limit > 0 && *count >= *limit as usize {
-                    drop(state);
-                    return Ok(self);
-                }
-                *count += 1;
-            }
-            let now = Instant::now();
-            while state
-                .recent
-                .front()
-                .is_some_and(|hit| now.duration_since(*hit) >= Duration::from_secs(1))
-            {
-                state.recent.pop_front();
-            }
-            let limited = state.max.is_some_and(|max| state.hits >= max)
-                || state
-                    .per_second
-                    .is_some_and(|max| state.recent.len() >= max);
-            let notify = limited && !state.notified;
-            state.notified = limited;
-            if !limited {
-                state.hits += 1;
-                state.recent.push_back(now);
-            }
-            (state.project.clone(), limited, notify)
-        };
-        let (payloads, meta) = if rate_limited {
-            if !notify {
-                return Ok(self);
-            }
-            (
-                vec![Payload::custom(
-                    "Rate limit has been reached...",
-                    "Rate limit",
-                )],
-                json!([]),
-            )
-        } else {
-            (
-                payloads.to_vec(),
-                json!({"project_name": project, "ray_package_version": env!("CARGO_PKG_VERSION"), "language": "rust"}),
-            )
-        };
-        let payloads: Vec<_> = payloads
-            .into_iter()
-            .map(|payload| {
-                json!({
-                    "type": payload.kind, "content": payload.content, "origin": origin,
-                })
-            })
-            .collect();
-        let request = json!({"uuid": self.uuid, "payloads": payloads, "meta": meta});
-        match self.client.post(&request) {
-            Err(error) if self.client.config.throws => Err(error),
-            _ => Ok(self),
-        }
-    }
-}
-
-fn measure_payload(name: &str, new: bool, total: Duration, lap: Duration) -> Payload {
-    Payload::new(
-        "measure",
-        json!({
-            "name": name, "is_new_timer": new,
-            "total_time": total.as_secs_f64() * 1000.0,
-            "max_memory_usage_during_total_time": 0,
-            "time_since_last_call": lap.as_secs_f64() * 1000.0,
-            "max_memory_usage_since_last_call": 0,
-        }),
-    )
 }
 
 fn capture_frames() -> Vec<Frame> {

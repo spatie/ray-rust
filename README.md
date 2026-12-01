@@ -7,7 +7,9 @@
 
 This is the Rust port of [spatie/ray](https://github.com/spatie/ray). Send debug output from any Rust application to [Ray](https://myray.app), the desktop debugging app from [Spatie](https://spatie.be/).
 
-Send values, HTML, JSON, XML, tables, files and images. Color and label entries, measure runtime, count calls, pause execution and control the app using the same protocol as the PHP client.
+- Send values, HTML, JSON, XML, tables, files and images.
+- Color and label entries, measure runtime and count calls.
+- Pause execution and control the Ray app.
 
 ## Support us
 

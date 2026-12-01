@@ -17,16 +17,14 @@ client.ray().send("Hello world")?;
 
 `Config::default()` uses these settings:
 
-| Setting | Default |
-| --- | --- |
-| `host` | `localhost` |
-| `port` | `23517` |
-| `enabled` | `true` |
-| `timeout` | Two seconds |
-| `throws` | `false` |
-| `project` | Empty string |
-| `remote_path` | No path mapping |
-| `always_send_raw_values` | `false` |
+- `host`: `localhost`
+- `port`: `23517`
+- `enabled`: `true`
+- `timeout`: two seconds
+- `throws`: `false`
+- `project`: empty string
+- `remote_path`: no path mapping
+- `always_send_raw_values`: `false`
 
 To load environment variables explicitly, use `Config::from_env()`:
 
@@ -39,7 +37,13 @@ ray!(client: client, "configured")?;
 # }
 ```
 
-Supported variables are `RAY_HOST`, `RAY_PORT`, `RAY_ENABLED`, `RAY_PROJECT_NAME`, `RAY_REMOTE_PATH`, `RAY_LOCAL_PATH` and `RAY_ALWAYS_SEND_RAW_VALUES`. Booleans accept `true`, `false`, `1` or `0`. Invalid values return `Error::Config`.
+Supported variables are `RAY_HOST`, `RAY_PORT`, `RAY_ENABLED`, `RAY_PROJECT_NAME`, `RAY_REMOTE_PATH`, `RAY_LOCAL_PATH` and `RAY_ALWAYS_SEND_RAW_VALUES`. Booleans accept `true`, `false`, `1` or `0`. Invalid values return `Error::Config` with a typed cause:
+
+- `ConfigError::InvalidPort` for a port outside 1 through 65535 or a value that is not an integer.
+- `ConfigError::InvalidBoolean { variable }` for an unsupported boolean value.
+- `ConfigError::NonUnicode { variable }` for a setting that is not Unicode.
+
+Errors identify the setting without including its value.
 
 The plain `ray!` macro uses a shared default client. Custom clients are explicit. Clones of one client share enablement, counters, timers, limits and project name; separately created clients are isolated.
 

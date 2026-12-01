@@ -2,6 +2,13 @@
 
 All notable changes to `spatie-ray` will be documented in this file.
 
+## Unreleased
+
+- Replace string-based `Error::Config` and `Error::Xml` causes with `ConfigError` and `XmlError`. XML errors retain their source chain.
+- Return `Error::InvalidTable` for scalar table input instead of a configuration error.
+- Split measurement and request handling into focused modules and avoid intermediate payload clones.
+- Enforce selected Clippy lints and clarify the configuration and usage guides.
+
 ## 1.0.2 - 2026-11-30
 
 - Update dependencies to their latest stable versions.
