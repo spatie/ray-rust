@@ -190,7 +190,7 @@ ray!().image("aGVsbG8=")?;
 # }
 ```
 
-The short base64 examples demonstrate transport syntax, not a valid image. Supply PNG image bytes when displaying one; base64 input is sent with an `image/png` data prefix.
+The short base64 examples demonstrate transport syntax, not a valid image. Supply PNG image bytes when displaying one; base64 input is sent with an `image/png` data prefix. Image locations are HTML-escaped, so quotes and ampersands in a URL are preserved when Ray renders the image.
 
 ### Displaying a link
 

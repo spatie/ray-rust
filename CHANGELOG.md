@@ -2,8 +2,9 @@
 
 All notable changes to `spatie-ray` will be documented in this file.
 
-## Unreleased
+## 2.0.0 - 2026-12-01
 
+- HTML-escape image locations instead of removing quotes, preserving URL query parameters and attribute contents.
 - Replace string-based `Error::Config` and `Error::Xml` causes with `ConfigError` and `XmlError`. XML errors retain their source chain.
 - Return `Error::InvalidTable` for scalar table input instead of a configuration error.
 - Split measurement and request handling into focused modules and avoid intermediate payload clones.
