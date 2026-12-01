@@ -288,6 +288,20 @@ fn total_and_sliding_rate_limits_notify_once_and_recover() {
 }
 
 #[test]
+fn image_urls_are_html_escaped_without_changing_the_location() {
+    let capture = Capture::ok();
+    capture
+        .client
+        .ray()
+        .image("https://example.org/image?name=\"chair\"&copy=1&label=<front>")
+        .unwrap();
+    assert_eq!(
+        capture.body()["payloads"][0]["content"]["content"],
+        "<img src=\"https://example.org/image?name=&quot;chair&quot;&amp;copy=1&amp;label=&lt;front&gt;\" alt=\"\" />"
+    );
+}
+
+#[test]
 fn transport_errors_are_optional_but_read_failures_are_explicit() {
     let capture = Capture::new(Config::default(), |_| (503, json!({})));
     assert!(capture.client.ray().send("best effort").is_ok());

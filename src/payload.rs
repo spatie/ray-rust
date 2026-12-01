@@ -167,7 +167,7 @@ pub(crate) fn image(location: &str) -> Payload {
         location.into()
     };
     Payload::custom(
-        format!("<img src=\"{}\" alt=\"\" />", location.replace('"', "")),
+        format!("<img src=\"{}\" alt=\"\" />", escape(&location, false)),
         "Image",
     )
 }
