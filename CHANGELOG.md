@@ -2,7 +2,9 @@
 
 All notable changes to `spatie-ray` will be documented in this file.
 
-## 2.0.0 - 2026-12-01
+## 1.0.3 - 2026-12-01
+
+- Republish the 2.0.0 implementation on the 1.x patch line. Version 2.0.0 is superseded.
 
 - HTML-escape image locations instead of removing quotes, preserving URL query parameters and attribute contents.
 - Replace string-based `Error::Config` and `Error::Xml` causes with `ConfigError` and `XmlError`. XML errors retain their source chain.
