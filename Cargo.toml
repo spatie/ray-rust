@@ -1,6 +1,6 @@
 [package]
 name = "spatie-ray"
-version = "1.0.3"
+version = "1.0.4"
 edition = "2024"
 rust-version = "1.89"
 authors = ["Freek Van der Herten <freek@spatie.be>"]
@@ -21,7 +21,7 @@ percent-encoding = "2.3.2"
 quick-xml = "0.42.0"
 roxmltree = "0.21.2"
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = { version = "1.0.154", features = ["preserve_order"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
 thiserror = "2.0.21"
 ureq = { version = "3.5.2", default-features = false, features = ["json"] }
 uuid = { version = "1.29.3", features = ["v4"] }
